@@ -45,20 +45,10 @@ bind_devfs()
     if [ ! -d "${build_root}/${stage_index}/dev" ]; then
         mkdir "${build_root}/${stage_index}/dev"
     fi
-    mount -t devfs devfs "${build_root}/${stage_index}/root/dev"
-    devfs -m "${build_root}/${stage_index}/root/dev" ruleset 5000
-    if [ $(devfs rule -s 5000 show | grep -c .) -eq 0 ]; then
-        devfs rule -s 5000 add hide
-        devfs rule -s 5000 add path null unhide
-        devfs rule -s 5000 add path zero unhide
-        devfs rule -s 5000 add path random unhide
-        devfs rule -s 5000 add path urandom unhide
-        devfs rule -s 5000 add path 'fd'  unhide
-        devfs rule -s 5000 add path 'fd/*'  unhide
-        devfs rule -s 5000 add path stdin unhide
-        devfs rule -s 5000 add path stdout unhide
-        devfs rule -s 5000 add path stderr unhide
-    fi
+    # Own ruleset, mounted active: see devfs_ruleset in common.sh.
+    build_rs=$(devfs_ruleset build) || exit 1
+    mount -t devfs -o ruleset="${build_rs}" devfs \
+      "${build_root}/${stage_index}/root/dev" || exit 1
     devfs -m "${build_root}/${stage_index}/root/dev" rule applyset
 }
 

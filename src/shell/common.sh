@@ -116,3 +116,71 @@ get_default_ip()
     done
     echo "$first"
 }
+
+# devfs rulesets owned by cblocks, one per use so builds and containers
+# never share (and race to populate) the same set.
+#
+# A devfs mount applies only its *active* ruleset to device nodes created
+# after it is set up (new disks, md(4), GELI providers, partitions GEOM
+# re-tastes, tun/tap, ...).  Every set below therefore starts by hiding
+# everything, so the hide stays in effect for the life of the mount.
+#
+# Includes are listed flat: vfs.devfs.rule_depth defaults to 1, so a set
+# that included ruleset 4 would silently skip 4's own includes, hide_all
+# among them.
+CBLOCK_DEVFS_RS_CONTAINER=5100
+CBLOCK_DEVFS_RS_BRIDGE=5101
+CBLOCK_DEVFS_RS_BUILD=5102
+
+# Create devfs ruleset $1 from the rules in $2... unless it already has
+# rules.  Each rule is one string, split into words with globbing off so
+# patterns like 'bpf*' reach devfs(8) intact.  The hide-all rule goes in
+# first, so a set seen half-built hides too much, never too little.
+devfs_ruleset_ensure()
+{
+    _rs=$1
+    shift
+    if [ "$(devfs rule -s "$_rs" show 2>/dev/null | grep -c .)" -ne 0 ]; then
+        return 0
+    fi
+    set -f
+    for _rule in "$@"; do
+        # stdout is discarded: callers capture devfs_ruleset's output.
+        devfs rule -s "$_rs" add $_rule >/dev/null || { set +f; return 1; }
+    done
+    set +f
+}
+
+# Create the devfs ruleset for kind $1 (container, bridge or build) if
+# needed and print its number.
+devfs_ruleset()
+{
+    case $1 in
+    container)
+        # NB: /dev/zfs (ruleset 4) is deliberately not exposed yet.
+        devfs_ruleset_ensure $CBLOCK_DEVFS_RS_CONTAINER \
+          "include 1" "include 2" "include 3" || return 1
+        echo $CBLOCK_DEVFS_RS_CONTAINER
+        ;;
+    bridge)
+        devfs_ruleset_ensure $CBLOCK_DEVFS_RS_BRIDGE \
+          "include 1" "include 2" "include 3" \
+          "path bpf* unhide" || return 1
+        echo $CBLOCK_DEVFS_RS_BRIDGE
+        ;;
+    build)
+        devfs_ruleset_ensure $CBLOCK_DEVFS_RS_BUILD \
+          "include 1" \
+          "path null unhide" "path zero unhide" \
+          "path random unhide" "path urandom unhide" \
+          "path fd unhide" "path fd/* unhide" \
+          "path stdin unhide" "path stdout unhide" "path stderr unhide" \
+          || return 1
+        echo $CBLOCK_DEVFS_RS_BUILD
+        ;;
+    *)
+        echo "devfs_ruleset: unknown kind: $1" >&2
+        return 1
+        ;;
+    esac
+}

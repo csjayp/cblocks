@@ -266,31 +266,18 @@ EOF
     done
 }
 
+# Mount the container's devfs with its ruleset already active (see
+# devfs_ruleset in common.sh), so no node is ever visible before the rules
+# apply and nodes created later are hidden too.  Sets devfs_rs for jail -c.
 config_devfs()
 {
-    devfs -m ${devfs_mount} ruleset 1
-    devfs -m ${devfs_mount} rule applyset
-    devfs -m ${devfs_mount} ruleset 2 
-    devfs -m ${devfs_mount} rule applyset
-    devfs -m ${devfs_mount} ruleset 3
-    devfs -m ${devfs_mount} rule applyset
-    case $CBLOCK_FS in
-    zfs)
-        # NB: NOTYET
-        # Expose /dev/zfs for snapshotting et al
-        # devfs -m ${devfs_mount} ruleset 4
-        # devfs -m ${devfs_mount} rule applyset
-        ;;
-    esac
     if [ "$(network_type)" = "bridge" ]; then
-        bpf_allowed=$(devfs rule -s 5000 show | grep -c "bpf\* unhide")
-        if [ "$bpf_allowed" -eq 0 ]; then
-            devfs -m ${devfs_mount} ruleset 5000
-            devfs rule -s 5000 add path 'bpf*' unhide
-        fi
-        devfs -m ${devfs_mount} ruleset 5000
-        devfs -m ${devfs_mount} rule applyset
+        devfs_rs=$(devfs_ruleset bridge) || return 1
+    else
+        devfs_rs=$(devfs_ruleset container) || return 1
     fi
+    mount -t devfs -o ruleset="${devfs_rs}" devfs "${devfs_mount}" || return 1
+    devfs -m "${devfs_mount}" rule applyset
 }
 
 emit_os_release()
@@ -498,8 +485,7 @@ do_launch()
           "${image_dir}/root" "${instance_root}"
         ;;
     esac
-    mount -t devfs devfs "${instance_root}/dev"
-    config_devfs
+    config_devfs || exit 1
     mount_volumes "$mount_spec" || exit 1
     net_type=$(network_type)
     set $(emit_entrypoint)
@@ -512,6 +498,7 @@ do_launch()
           "name=${image_name}-${instance_hostname}" \
           "allow.chflags=1" \
           "sysvshm=${CBLOCK_SYSVSHM:-disable}" \
+          "devfs_ruleset=${devfs_rs}" \
           "osrelease=$(emit_os_release)" \
           "path=${instance_root}" \
           command="$@"
@@ -533,6 +520,7 @@ do_launch()
         jailcmd="$jailcmd jail -c host.hostname=${instance_hostname} "
         jailcmd="$jailcmd name=${image_name}-${instance_hostname} "
         jailcmd="$jailcmd allow.chflags=1 sysvshm=${CBLOCK_SYSVSHM:-disable} path=${instance_root} "
+        jailcmd="$jailcmd devfs_ruleset=${devfs_rs} "
         jailcmd="$jailcmd $netspec osrelease=$(emit_os_release) command=$@"
         eval $jailcmd
     fi
