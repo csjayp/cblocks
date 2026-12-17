@@ -140,6 +140,11 @@ sock_ipc_connect_ssh(struct global_params *gc)
 			err(1, "dup2 failed");
 		}
 		close(sv[1]);
+		/*
+		 * stderr is left on the terminal: ssh and the remote nc
+		 * report errors there, and in the socket they would corrupt
+		 * the protocol stream and hide the reason for a failure.
+		 */
 		/* cblock ignores SIGPIPE; ssh should not inherit that. */
 		signal(SIGPIPE, SIG_DFL);
 		execlp("ssh", "ssh", "-T", dest, "nc", "-N", "-U", path,
