@@ -103,7 +103,7 @@ sock_ipc_connect_unix(struct global_params *gc)
 }
 
 /*
- * Reach cblockd through ssh: run "ssh DEST nc -U PATH" and use one end of
+ * Reach cblockd through ssh: run "ssh DEST nc -N -U PATH" and use one end of
  * a socket pair as the connection. The host is
  * ssh://[user@]host[:port][/socket/path]. ssh understands that URL form
  * itself, so only the socket path is split off here. Authentication, host
@@ -142,7 +142,7 @@ sock_ipc_connect_ssh(struct global_params *gc)
 		close(sv[1]);
 		/* cblock ignores SIGPIPE; ssh should not inherit that. */
 		signal(SIGPIPE, SIG_DFL);
-		execlp("ssh", "ssh", "-T", dest, "nc", "-U", path,
+		execlp("ssh", "ssh", "-T", dest, "nc", "-N", "-U", path,
 		    (char *)NULL);
 		err(1, "failed to exec ssh");
 	}
