@@ -103,7 +103,7 @@ sock_ipc_connect_unix(struct global_params *gc)
 }
 
 /*
- * Reach cblockd through ssh: run "ssh DEST nc -U PATH" and use one end of
+ * Reach cblockd through ssh: run "ssh DEST nc -N -U PATH" and use one end of
  * a socket pair as the connection. The host is
  * ssh://[user@]host[:port][/socket/path]. ssh understands that URL form
  * itself, so only the socket path is split off here. Authentication, host
@@ -140,9 +140,14 @@ sock_ipc_connect_ssh(struct global_params *gc)
 			err(1, "dup2 failed");
 		}
 		close(sv[1]);
+		/*
+		 * stderr is left on the terminal: ssh and the remote nc
+		 * report errors there, and in the socket they would corrupt
+		 * the protocol stream and hide the reason for a failure.
+		 */
 		/* cblock ignores SIGPIPE; ssh should not inherit that. */
 		signal(SIGPIPE, SIG_DFL);
-		execlp("ssh", "ssh", "-T", dest, "nc", "-U", path,
+		execlp("ssh", "ssh", "-T", dest, "nc", "-N", "-U", path,
 		    (char *)NULL);
 		err(1, "failed to exec ssh");
 	}
