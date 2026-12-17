@@ -236,6 +236,12 @@ build_send_context(int sock, struct build_config *bcp)
 	vec_finalize(vec);
 	console_main(vec->vec_used, vec_return(vec), sock);
 	vec_free(vec);
+	if (console_was_detached()) {
+		(void) fprintf(stderr,
+		    "detached from build %s; it continues in cblockd\n",
+		    resp.p_errbuf);
+		return (0);
+	}
 	if (sock_ipc_read_u32(sock, &ustatus) == -1) {
 		errx(1, "connection closed before build status was received");
 	}
