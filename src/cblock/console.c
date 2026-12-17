@@ -62,6 +62,12 @@ volatile sig_atomic_t need_resize;
 static int console_is_tty;
 static int console_stdin_open;
 
+/*
+ * Set when the user detaches with the disconnect sequence. The socket has
+ * been closed by then, so callers must not read from it again.
+ */
+static int console_detached;
+
 void	console_reset_tty(void);
 int	console_mplex(int);
 
@@ -102,6 +108,13 @@ console_reset_tty(void)
 		return;
 	}
 	tcsetattr(STDIN_FILENO, TCSANOW, &otermios);
+}
+
+int
+console_was_detached(void)
+{
+
+	return (console_detached);
 }
 
 int
@@ -221,9 +234,11 @@ console_tty_handle_stdin(int sock)
 		for (i = 0; i < n; i++) {
 			/* Ctrl+Q should be configurable */
 			if (buf[i] == 0x11) {
+				console_reset_tty();
 				(void) fprintf(stderr,
 				    "\n\n[Ctrl-Q: disconnect sequence]\n");
 				close(sock);
+				console_detached = 1;
 				return (1);
 			}
 		}

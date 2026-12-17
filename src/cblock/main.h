@@ -52,5 +52,6 @@ int		image_main(int, char **, int);
 
 int		console_tty_set_raw_mode(int);
 void		console_tty_console_session(int);
+int		console_was_detached(void);
 
 #endif
