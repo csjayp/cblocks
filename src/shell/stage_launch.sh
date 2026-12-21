@@ -176,6 +176,84 @@ setup_port_redirects()
     done
 }
 
+# Print "INTERFACE HOST_PORT" for each port mapping in $1: the interface
+# setup_port_redirects() puts the mapping's rdr rule on ($2 for a public
+# mapping, lo0 otherwise) and the host port it redirects.
+port_bindings()
+{
+    for spec in $(echo "$1" | sed "s/,/ /g"); do
+        case $spec in
+        none)
+            return
+            ;;
+        *:*:*)
+            echo "$2 $(echo "$spec" | cut -f 1 -d:)"
+            ;;
+        *:*)
+            echo "lo0 $(echo "$spec" | cut -f 1 -d:)"
+            ;;
+        esac
+    done
+}
+
+# Refuse to map a host port that another instance has already mapped on the
+# same interface, or that this launch maps twice. Port mappings are pf rdr
+# rules, one anchor per instance, and pf uses the first rule that matches, so
+# a second mapping would load without error and never receive a connection;
+# the instance that got the traffic would depend on the order of the
+# instance IDs. The mappings in use are the "port" records in networks/cur,
+# which record_ports() adds and stage_launch_cleanup.sh removes with the
+# instance's other records. Runs under the network lock, so two launches
+# cannot both claim a port.
+#
+# NB: one day we may want several instances behind the same host port, with
+# connections balanced between them. That would be a single rdr rule with an
+# address pool (rdr ... -> { ip1, ip2 } round-robin) shared by the group and
+# rebuilt as its instances come and go, instead of one rule per instance.
+check_port_conflicts()
+{
+    _db="$data_root/networks/cur"
+    _seen=" "
+    _status=0
+    while read _if _port; do
+        if [ -z "$_port" ]; then
+            continue
+        fi
+        case "$_seen" in
+        *" $_if:$_port "*)
+            echo "port $_port on $_if is mapped more than once" >&2
+            _status=1
+            continue
+            ;;
+        esac
+        _seen="$_seen$_if:$_port "
+        _owner=""
+        if [ -f "$_db" ]; then
+            _owner=$(awk -F, -v i="$_if" -v p="$_port" \
+              '$1 == "port" && $3 == i && $4 == p { print $2; exit }' "$_db")
+        fi
+        if [ "$_owner" ]; then
+            echo "port $_port on $_if is already mapped by instance $_owner" >&2
+            _status=1
+        fi
+    done <<EOF
+$(port_bindings "$ports" "$1")
+EOF
+    return $_status
+}
+
+# Record this instance's port mappings in networks/cur for
+# check_port_conflicts().
+record_ports()
+{
+    port_bindings "$ports" "$1" | while read _if _port; do
+        if [ "$_port" ]; then
+            echo "port,${instance_id},${_if},${_port}" >> \
+              $data_root/networks/cur
+        fi
+    done
+}
+
 # Print the host path of the mount point for container path $1, creating
 # it if it doesn't exist. Fail if it would land outside the instance root,
 # for example through "..", or a symlink in the image that points outside.
@@ -402,6 +480,12 @@ network_to_ip6()
 network_to_ip()
 {
     net_addr=$(nat_base_cidr inet)
+    outif=$(nat_outif)
+    # Before taking an address, so a refused launch leaves nothing behind.
+    if ! check_port_conflicts "$outif"; then
+        echo "Refusing to launch: port mapping conflict" >&2
+        exit 1
+    fi
     for ip in $(subcalc inet $net_addr print | grep -v "^;"); do
         if [ $(is_assigned $ip 4) = "no" ] && \
            [ $(is_broadcast $net_addr $ip 4) = "no" ]; then
@@ -409,12 +493,13 @@ network_to_ip()
             echo "nat,${instance_id},${ip},$network,4" >> \
               $data_root/networks/cur
             echo "${ip}"
-            rdr_rules=$(setup_port_redirects "$ports" "$ip" "$(nat_outif)")
+            rdr_rules=$(setup_port_redirects "$ports" "$ip" "$outif")
             if [ "$rdr_rules" ] && ! echo "$rdr_rules" | \
               pfctl -a cblock-rdr/${instance_id} -f -; then
                 echo "Failed to load port redirects for ${ip}" >&2
                 exit 1
             fi
+            record_ports "$outif"
             return 0
         fi
     done
