@@ -132,7 +132,12 @@ vec_init(size_t vec_size)
 		vec->vec = NULL;
 		return (vec);
 	}
-	vec->vec = calloc(vec->vec_alloc, sizeof(char *));
+	/*
+	 * vec_size is the number of strings the vector holds. Allocate one
+	 * more slot for the NULL that vec_finalize() stores after them, so
+	 * a full vector can still be finalized.
+	 */
+	vec->vec = calloc(vec->vec_alloc + 1, sizeof(char *));
 	if (vec->vec == NULL) {
 		return (NULL);
 	}

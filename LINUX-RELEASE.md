@@ -15,6 +15,37 @@ defined by its tag:
 Snapshot builds sort after the tag they are based on and before the next
 release, so `apt` upgrades in the expected order.
 
+## Quick reference
+
+Replace `vX.Y.Z` with the new version. The sections below explain each
+step.
+
+```
+# Pick a version higher than the last tag
+% git fetch --tags origin
+% git tag --sort=-v:refname | head
+
+# Tag master and push the tag; this starts the release workflow
+% git checkout master
+% git pull origin master
+% git tag -a vX.Y.Z -m "cblock vX.Y.Z"
+% git push origin vX.Y.Z
+
+# After the workflow finishes, check the release
+% gh release view vX.Y.Z
+% gh release download vX.Y.Z -p 'cblock_*_amd64.deb' -D out
+% docker run --rm -v "$PWD/out":/out ubuntu:24.04 sh -c '
+    dpkg -i /out/cblock_X.Y.Z_amd64.deb && cblock'
+
+# If the workflow failed: delete the tag, fix the problem, tag again
+% git tag -d vX.Y.Z
+% git push origin :refs/tags/vX.Y.Z
+```
+
+If the release changes the wire protocol, upgrade `cblockd` on prod
+before tagging; see
+[The freebsd CI job and protocol changes](#the-freebsd-ci-job-and-protocol-changes).
+
 ## 1. Choose the version
 
 Tags are `vMAJOR.MINOR.PATCH`, for example `v0.1.0`. The new version must be

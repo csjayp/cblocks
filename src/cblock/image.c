@@ -115,15 +115,36 @@ image_remove(int argc, char *argv[], int ctlsock)
 }
 
 static void
-image_get(struct image_config *icp __attribute__((unused)), int ctlsock)
+image_get(struct image_config *icp, int ctlsock)
 {
 	struct cblock_generic_command arg;
+	char *marshalled;
+	vec_t *vec;
 
 	bzero(&arg, sizeof(arg));
 	snprintf(arg.p_cmdname, sizeof(arg.p_cmdname), "image_list");
+	vec = NULL;
+	marshalled = NULL;
+	if (icp->i_quiet) {
+		vec = vec_init(2);
+		if (vec == NULL) {
+			err(1, "vec_init failed");
+		}
+		vec_append(vec, "-q");
+		vec_finalize(vec);
+		marshalled = vec_marshal(vec);
+		if (marshalled == NULL) {
+			err(1, "vec_marshal failed");
+		}
+		arg.p_mlen = vec->vec_marshalled_len;
+	}
 	if (sock_ipc_write_u32(ctlsock, PRISON_IPC_GENERIC_COMMAND) == -1 ||
-	    proto_send_generic_command(ctlsock, &arg, NULL) == -1) {
+	    proto_send_generic_command(ctlsock, &arg, marshalled) == -1) {
 		errx(1, "failed to send image request");
+	}
+	if (vec != NULL) {
+		free(marshalled);
+		vec_free(vec);
 	}
 	sock_ipc_from_sock_to_tty(ctlsock);
 }
