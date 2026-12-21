@@ -537,8 +537,8 @@ cblock_warden_config="/usr/local/etc/cellblocks.yaml"
 ```
 
 `cblock_warden_config` defaults to `/usr/local/etc/cellblocks.yaml`. At
-boot warden launches every cellblock in the manifest; at shutdown it
-stops them, before cblockd stops.
+boot warden launches the cellblocks in the manifest, skipping any that
+are already running; at shutdown it stops them, before cblockd stops.
 
 ### The manifest
 
