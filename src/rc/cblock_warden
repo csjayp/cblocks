@@ -22,15 +22,22 @@ load_rc_config $name
 : ${cblock_warden_config:="/usr/local/etc/cellblocks.yaml"}
 
 # cblock_warden launches the cellblocks and exits, so there is no
-# process to track. stop does nothing: the cellblocks go down with the
-# system.
+# process to track. start launches the cellblocks in the manifest that
+# are not already running, and stop stops the ones it launched, last
+# first, so their services shut down cleanly before cblockd does.
 start_cmd="${name}_start"
-stop_cmd=":"
+stop_cmd="${name}_stop"
 
 cblock_warden_start()
 {
     echo "Launching cellblocks."
-    ${command} --manifest-path "${cblock_warden_config}"
+    ${command} --manifest-path "${cblock_warden_config}" start
+}
+
+cblock_warden_stop()
+{
+    echo "Stopping cellblocks."
+    ${command} --manifest-path "${cblock_warden_config}" stop
 }
 
 run_rc_command "$1"

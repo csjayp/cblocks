@@ -525,3 +525,106 @@ shared by the whole system, so one cellblock can use them up for
 everyone. With `kern.racct.enable=1` set at boot, RCTL rules such as
 `jail:<name>:nshm:deny=8` and `jail:<name>:shmsize:deny=64m` cap each
 cellblock.
+
+## Launching cellblocks at boot
+
+`cblock_warden` launches the cellblocks listed in a YAML manifest. Enable
+it in rc.conf, after cblockd:
+
+```
+cblock_warden_enable=YES
+cblock_warden_config="/usr/local/etc/cellblocks.yaml"
+```
+
+`cblock_warden_config` defaults to `/usr/local/etc/cellblocks.yaml`. At
+boot warden launches every cellblock in the manifest; at shutdown it
+stops them, before cblockd stops.
+
+### The manifest
+
+Each entry under `cellblocks` takes the options of `cblock launch`:
+
+```yaml
+cellblocks:
+  - name: web
+    group: site
+    image: nginx
+    network: natnet
+    fdescfs: true
+    procfs: false
+    tmpfs: false
+    sysvshm: false
+    ports:
+      - host_port: 443
+        container_port: 443
+        public: true
+    volumes:
+      - type: nullfs
+        origin: /storage/www
+        mountpoint: /usr/local/www
+        perms: ro
+```
+
+* `image` is required, with an optional tag (`base:14.3`).
+* `network` is the network to attach to. Without it the cellblock uses
+  host networking, which does not support `ports`.
+* `ports` and `volumes` are the `--port` and `--volume` options (see
+  Volumes).
+* `fdescfs`, `procfs`, `tmpfs` and `sysvshm` are the options of the same
+  name.
+* `name` and `group` identify the cellblock (see below).
+
+To check a manifest without launching anything, print the `cblock launch`
+commands it makes:
+
+```
+% cblock_warden -p cellblocks.yaml --dry-run
+```
+
+### Names and groups
+
+Warden tracks each cellblock by its `GROUP/NAME`, for example
+`mail/postfix`, or just `NAME` for a cellblock in no group. `name`
+defaults to the image name without its tag, and `group` is optional.
+Names and groups may contain letters, digits, `.`, `_` and `-`.
+
+A group is a set of cellblocks to start, stop and restart together. Use
+the same name in two groups to run two copies of a set of services, for
+example `mail` and `mail-test`. Within a manifest each `GROUP/NAME` must
+be unique, so to launch one image twice in a group, give the copies
+different names.
+
+### Starting, stopping and restarting
+
+```
+% sudo cblock_warden -p cellblocks.yaml start
+% sudo cblock_warden -p cellblocks.yaml restart mail
+% sudo cblock_warden -p cellblocks.yaml stop mail/dkim
+```
+
+* `start` launches the cellblocks that are not running. Running it again
+  launches nothing new. With no command, warden runs `start`.
+* `stop` stops the cellblocks warden launched, in reverse manifest order.
+  It waits up to `--stop-timeout` (30 seconds by default) for each one to
+  exit, then kills it.
+* `restart` stops the cellblocks and launches them again from the
+  manifest, so changes to the manifest take effect.
+
+A group name or `GROUP/NAME` after the command limits it to those
+cellblocks. Cellblocks start in the order they appear in the manifest,
+so list a service after the ones it depends on.
+
+### Several manifests
+
+Warden can manage cellblocks from more than one manifest, for example
+one per application. It records the instance it launched for each
+`GROUP/NAME` in `/var/run/cblock_warden.json` (`--state-path` to change
+it), shared by every manifest, and launches a `GROUP/NAME` only if it
+has no running instance. If two manifests define the same `GROUP/NAME`,
+the first one started launches it, and warden warns when the other
+manifest is started. Commands take a lock, so two wardens running at
+once cannot both launch the same cellblock.
+
+Warden only manages the cellblocks it launched: a cellblock launched
+with `cblock launch` is not affected. Because cellblocks do not survive
+a reboot or a cblockd restart, warden launches them again after either.
