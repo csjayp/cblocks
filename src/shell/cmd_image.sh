@@ -63,32 +63,63 @@ ret_bytes_transferred()
     cat $1 | grep -F 'bytes transferred' | awk '{ print $1 }'
 }
 
+#
+# Print the image table. Each column is as wide as its longest value
+# (or its header), so long image names and tags are never truncated.
+# Rows are built tab separated because CREATED contains a space.
+#
 print_image_summary()
 {
-    printf "%-16.16s %-16.16s %12.12s %-20.20s\n" "IMAGE" "TAG" "SIZE" "CREATED"
-    for link in $(symlinks); do
-        _base=$(basename $link)
-        _tag=$(echo $_base | cut -f2 -d:)
-        _img=$(echo $_base | cut -f1 -d:)
-        target=$(readlink $link)
-        _size="Unknown"
-        if [ -f "$target/TOTALS" ]; then
-            _int=$(ret_bytes_transferred "$target/TOTALS")
-            _size=$(humanize $_int)
+    {
+        if [ "$quiet" -eq 0 ]; then
+            printf "IMAGE\tTAG\tSIZE\tCREATED\n"
         fi
-        eval $(stat -s $target)
-        IFS=$'\n'
-        _date_string=`date -r "$st_birthtime" "+%Y-%m-%d %H:%M:%S"`
-        printf "%-16.16s %-16.16s %12.12s %20.20s\n" $_img $_tag \
-          $_size $_date_string
-    done
+        for link in $(symlinks); do
+            _base=$(basename "$link")
+            _img="${_base%%:*}"
+            _tag="${_base#*:}"
+            target=$(readlink "$link")
+            _size="Unknown"
+            if [ -f "$target/TOTALS" ]; then
+                _int=$(ret_bytes_transferred "$target/TOTALS")
+                _size=$(humanize "$_int")
+            fi
+            eval $(stat -s "$target")
+            _date_string=$(date -r "$st_birthtime" "+%Y-%m-%d %H:%M:%S")
+            printf "%s\t%s\t%s\t%s\n" "$_img" "$_tag" "$_size" \
+              "$_date_string"
+        done
+    } | awk -F'\t' '
+        {
+            for (i = 1; i <= NF; i++) {
+                cell[NR, i] = $i
+                if (length($i) > w[i])
+                    w[i] = length($i)
+            }
+            rows = NR
+        }
+        END {
+            fmt = "%-" w[1] "s  %-" w[2] "s  %" w[3] "s  %s\n"
+            for (r = 1; r <= rows; r++)
+                printf fmt, cell[r, 1], cell[r, 2], cell[r, 3], cell[r, 4]
+        }'
 }
 
+quiet=0
 while getopts "R:t:i:n:" opt; do
     case $opt in
         R)
             data_dir="$OPTARG"
             ;;  
+    esac
+done
+shift $((OPTIND - 1))
+# Client options follow "--" (see dispatch_generic_command()).
+for arg in "$@"; do
+    case "$arg" in
+    -q)
+        quiet=1
+        ;;
     esac
 done
 
