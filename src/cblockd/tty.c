@@ -123,7 +123,7 @@ tty_console_session(const char *instance, int sock, int ttyfd) {
 	uint32_t header;
 	int done;
 
-	printf("tty_console_session: enter, reading commands from client\n");
+	cblockd_log("tty_console_session: enter, reading commands from client");
 	tty_set_raw(ttyfd);
 	done = 0;
 	while (!done) {
@@ -162,7 +162,7 @@ tty_console_session(const char *instance, int sock, int ttyfd) {
 			break;
 		}
 	}
-	printf("console disconnected\n");
+	cblockd_log("console disconnected");
 }
 
 char *

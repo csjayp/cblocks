@@ -60,7 +60,8 @@ sock_ipc_setup_unix(struct global_params *cmd)
 	gid_t gid;
 
 	(void) unlink(cmd->c_name);
-	cmd->c_socks[0] = socket(PF_UNIX, SOCK_STREAM, PF_UNSPEC);
+	cmd->c_socks[0] = socket(PF_UNIX, SOCK_STREAM | SOCK_CLOEXEC,
+	    PF_UNSPEC);
 	if (cmd->c_socks[0] == -1) {
 		err(1, "socket(PF_UNIX) failed");
 	}
@@ -143,7 +144,8 @@ sock_ipc_setup_inet(struct global_params *cmd)
 	count = 0;
 	for (res = res0; res != NULL && count < MAXSOCKS;
 	    res = res->ai_next) {
-		s = socket(res->ai_family, res->ai_socktype, res->ai_protocol);
+		s = socket(res->ai_family, res->ai_socktype | SOCK_CLOEXEC,
+		    res->ai_protocol);
 		if (s == -1) {
 			err(1, "socket");
 		}
@@ -168,6 +170,26 @@ sock_ipc_setup_inet(struct global_params *cmd)
 	return (0);
 }
 
+/*
+ * Log the address of a network client.
+ */
+static void
+sock_ipc_log_peer(int sock, struct sockaddr *sa, socklen_t slen)
+{
+	char host[NI_MAXHOST], port[NI_MAXSERV];
+	int error;
+
+	error = getnameinfo(sa, slen, host, sizeof(host), port, sizeof(port),
+	    NI_NUMERICHOST | NI_NUMERICSERV);
+	if (error) {
+		cblockd_log("accepted connection %d: unknown address: %s",
+		    sock, gai_strerror(error));
+		return;
+	}
+	cblockd_log("accepted connection %d from %s port %s", sock, host,
+	    port);
+}
+
 static int
 sock_ipc_accept_connection(int sock)
 {
@@ -186,33 +208,55 @@ sock_ipc_accept_connection(int sock)
 	}
 	switch (sa.sa_family) {
 	case PF_UNIX:
-		slen = sizeof(struct sockaddr_un);
-		break;
 	case PF_INET:
-		slen = sizeof(struct sockaddr_in);
-		break;
 	case PF_INET6:
-		slen = sizeof(struct sockaddr_in6);
 		break;
 	default:
 		errx(1, "un-supported address family");
 	}
 	while (1) {
-		nsock = accept(sock, (struct sockaddr *)&addrs, &slen);
-		if (nsock == -1 && errno == EINTR) {
-			continue;
-		}
+		slen = sizeof(addrs);
+		nsock = accept4(sock, (struct sockaddr *)&addrs, &slen,
+		    SOCK_CLOEXEC);
 		if (nsock == -1) {
-			err(1, "accept failed");
+			switch (errno) {
+			case EINTR:
+				continue;
+			case ECONNABORTED:
+				/* The client went away before we got to it. */
+				cblockd_log("accept failed: %s",
+				    strerror(errno));
+				continue;
+			case EMFILE:
+			case ENFILE:
+			case ENOBUFS:
+			case ENOMEM:
+				/*
+				 * The connection is still queued, so give
+				 * other threads time to free something up.
+				 */
+				cblockd_log("accept failed: %s",
+				    strerror(errno));
+				sleep(1);
+				continue;
+			default:
+				err(1, "accept failed");
+			}
 		}
 		if (sa.sa_family == PF_UNIX) {
 			uid = gid = -1;
 			if (getpeereid(nsock, &uid, &gid) == -1) {
-				err(1, "getpeereid failed");
+				cblockd_log("getpeereid failed: %s",
+				    strerror(errno));
+				close(nsock);
+				continue;
 			}
-			printf("user %d gid %d\n", uid, gid);
+			cblockd_log("accepted connection %d from uid %d gid %d",
+			    nsock, uid, gid);
+		} else {
+			sock_ipc_log_peer(nsock, (struct sockaddr *)&addrs,
+			    slen);
 		}
-		printf("accepted connection %d\n", nsock);
 		p = sock_ipc_construct_peer(nsock, sa.sa_family);
 		(void) (*gcfg.c_callback)(p);
 	}
@@ -242,7 +286,7 @@ sock_ipc_event_loop(struct global_params *gcp)
 		if (error == -1) {
 			err(1, "select failed");
 		}
-		printf("scanning fd set\n");
+		cblockd_log("scanning fd set");
 		for (s = 0; s < gcp->c_sock_count; s++) {
 			if (!FD_ISSET(gcp->c_socks[s], &rfds)) {
 				continue;
