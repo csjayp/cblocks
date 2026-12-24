@@ -29,6 +29,8 @@
 
 #include <stdio.h>
 #include <err.h>
+#include <stdarg.h>
+#include <time.h>
 #include <libutil.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -42,6 +44,26 @@
 #include "config.h"
 
 #include <cblock/libcblock.h>
+
+/*
+ * Write a line to the daemon log, starting with the time.
+ */
+void
+cblockd_log(const char *fmt, ...)
+{
+	char when[32], msg[1024];
+	struct tm tm;
+	time_t now;
+	va_list ap;
+
+	now = time(NULL);
+	localtime_r(&now, &tm);
+	strftime(when, sizeof(when), "%Y-%m-%dT%H:%M:%S%z", &tm);
+	va_start(ap, fmt);
+	vsnprintf(msg, sizeof(msg), fmt, ap);
+	va_end(ap);
+	fprintf(stderr, "%s %s\n", when, msg);
+}
 
 void
 gen_sha256_string(u_char *hash, char *output, u_int len)

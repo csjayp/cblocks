@@ -110,8 +110,9 @@ sock_ipc_may_read(int fd, void *buf, size_t n)
 }
 
 /*
- * Read data with the assertion that it all must come through, or
- * else abort the process.  Based on atomicio() from openssh. 
+ * Read exactly n bytes. Returns n, 0 if the other end closed first, or -1 on
+ * error. This must not exit on errors: cblockd uses it to talk to clients.
+ * Based on atomicio() from openssh.
  */
 ssize_t
 sock_ipc_must_read(int fd, void *buf, size_t n)
@@ -128,7 +129,8 @@ sock_ipc_must_read(int fd, void *buf, size_t n)
 			if (errno == EINTR || errno == EAGAIN) {
 				continue;
 			}
-			err(1, "%s: read failed", __func__);
+			warn("%s: read failed", __func__);
+			return (-1);
 		case 0:
 			return (0);
 		default:
@@ -139,8 +141,8 @@ sock_ipc_must_read(int fd, void *buf, size_t n)
 }
 
 /*
- * Write data with the assertion that it all has to be written, or
- * else abort the process.  Based on atomicio() from openssh.
+ * Write exactly n bytes. Returns n, or -1 on error. Like sock_ipc_must_read,
+ * this must not exit on errors. Based on atomicio() from openssh.
  */
 ssize_t
 sock_ipc_must_write(int fd, void *buf, size_t n)
@@ -157,7 +159,8 @@ sock_ipc_must_write(int fd, void *buf, size_t n)
 			if (errno == EINTR || errno == EAGAIN) {
 				continue;
 			}
-			err(1, "sock_ipc_must_write failed");
+			warn("%s: write failed", __func__);
+			return (-1);
 		case 0:
 			return (0);
 		default:

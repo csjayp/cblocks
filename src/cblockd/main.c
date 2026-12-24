@@ -58,6 +58,8 @@
 
 struct global_params gcfg;
 
+static pid_t daemon_pid;
+
 static char *banner =
 	"            __ __ __    __            __\n" \
 	".----.-----|  |  |  |--|  .-----.----|  |--.-----.\n" \
@@ -203,6 +205,29 @@ initialize_data_directory(int iszfs)
 	}
 }
 
+/*
+ * Writing to a client that has disconnected must not kill the daemon. Catch
+ * the signal instead of ignoring it: execve(2) resets caught signals to the
+ * default, but cellblocks would inherit an ignored one.
+ */
+static void
+handle_sigpipe(int sig __attribute__((unused)))
+{
+}
+
+/*
+ * err(3) calls this before it exits. Its own message has no time on it.
+ * Forked children also use err(3), but only the daemon should log this.
+ */
+static void
+log_exit(int status)
+{
+
+	if (getpid() == daemon_pid) {
+		cblockd_log("cblockd exiting with status %d", status);
+	}
+}
+
 static void
 daemonize(struct global_params *gcp)
 {
@@ -210,10 +235,11 @@ daemonize(struct global_params *gcp)
 	int fd;
 
 	if (gcp->c_logfile) {
-		fd = open(gcp->c_logfile, O_WRONLY | O_CREAT, 0600);
+		fd = open(gcp->c_logfile, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC,
+		    0600);
 	} else {
 		gcp->c_logfile = "/dev/null";
-		fd = open("/dev/null", O_WRONLY);
+		fd = open("/dev/null", O_WRONLY | O_CLOEXEC);
 	}
 	if (fd == -1) {
 		err(1, "failed to open log: %s", gcp->c_logfile);
@@ -345,6 +371,10 @@ main(int argc, char *argv [], char *env[])
 	if (gcfg.c_background) {
 		daemonize(&gcfg);
 	}
+	daemon_pid = getpid();
+	err_set_exit(log_exit);
+	signal(SIGPIPE, handle_sigpipe);
+	cblockd_log("cblockd started, pid %d", daemon_pid);
 	if (pthread_create(&thr, NULL, tty_io_queue_loop, NULL) == -1) {
 		err(1, "pthread_create(tty_io_queue_loop)");
 	}

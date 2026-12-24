@@ -113,7 +113,7 @@ tty_io_queue_loop(void *arg __attribute__((unused)))
 		tv.tv_usec = 500000;
 		error = select(maxfd + 1, &rfds, NULL, NULL, &tv);
 		if (error == -1 && errno == EINTR) {
-			printf("select interrupted\n");
+			cblockd_log("select interrupted");
 			continue;
 		}
 		if (error == -1) {
@@ -370,14 +370,14 @@ dispatch_work(void *arg)
 
 	signal(SIGCHLD, handle_reap_children);
 	p = (struct cblock_peer *)arg;
-	printf("newly accepted socket: %d\n", p->p_sock);
+	cblockd_log("newly accepted socket: %d", p->p_sock);
 	done = 0;
 	if (proto_hello_server(p->p_sock) == -1) {
 		warnx("protocol hello failed, dropping connection");
 		done = 1;
 	}
 	while (!done) {
-		printf("waiting for command\n");
+		cblockd_log("waiting for command");
 		if (sock_ipc_read_u32(p->p_sock, &cmd) == -1) {
 			break;
 		}

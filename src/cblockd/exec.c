@@ -93,9 +93,9 @@ dispatch_generic_command(int sock)
 		vec_free(vec);
 		return (-1);
 	}
-	printf("got command %s\n", arg.p_cmdname);
+	cblockd_log("got command %s", arg.p_cmdname);
 	if (marshalled != NULL) {
-		printf("read marshalled data\n");
+		cblockd_log("read marshalled data");
 		vec_unmarshal(vec, marshalled, arg.p_mlen);
 		free(marshalled);
 		vec_finalize(vec);

@@ -633,7 +633,7 @@ dispatch_build_recieve(int sock)
 	bzero(&bctx, sizeof(bctx));
 	bzero(&resp, sizeof(resp));
 	if (proto_recv_build_context(sock, &bctx.pbc) == -1) {
-		printf("didn't get proper build context headers\n");
+		cblockd_log("didn't get proper build context headers");
 		return (-1);
 	}
 	if (bctx.pbc.p_nstages > MAX_BUILD_STAGES ||
@@ -728,8 +728,10 @@ dispatch_build_recieve(int sock)
 		return (0);
 	}
 	/*
-	 * Child process, all stdout/stdin is routed to the PTY
+	 * Child process, all stdout/stdin is routed to the PTY. It runs the
+	 * build without calling execve(2), so close the daemon's sockets here.
 	 */
+	closefrom(STDERR_FILENO + 1);
 	print_bold_prefix(stdout);
 	printf("Bootstrapping build stages 1 through %d\n", bctx.pbc.p_nstages); 
 	fflush(stdout);

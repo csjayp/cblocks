@@ -50,4 +50,6 @@ struct global_params {
 	int		 c_inet;
 };
 
+void		cblockd_log(const char *, ...) __printflike(1, 2);
+
 #endif
